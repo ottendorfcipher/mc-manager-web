@@ -95,7 +95,13 @@ impl FromRequestParts<AppState> for AuthUser {
             .map(|c| c.value().to_owned())
             .ok_or(AppError::Unauthenticated)?;
 
-        let key    = DecodingKey::from_secret(state.config.jwt_secret.as_bytes());
+        // jsonwebtoken 12 refuses an empty HMAC key. Fail closed: no usable key,
+        // no session.
+        let key = DecodingKey::from_secret(state.config.jwt_secret.as_bytes())
+            .map_err(|e| {
+                tracing::error!(error = %e, "JWT signing key is unusable");
+                AppError::Unauthenticated
+            })?;
         let claims = decode::<Claims>(&token, &key, &Validation::new(Algorithm::HS256))
             .map_err(|e| {
                 tracing::debug!(error = %e, "session token rejected");
@@ -263,5 +269,22 @@ pub fn issue_jwt(email: &str, role: &str, secret: &str) -> anyhow::Result<String
         iat:  now,
         exp:  now + JWT_EXPIRY_SECS,
     };
-    Ok(encode(&Header::default(), &claims, &EncodingKey::from_secret(secret.as_bytes()))?)
+    let key = EncodingKey::from_secret(secret.as_bytes())?;
+    Ok(encode(&Header::default(), &claims, &key)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::issue_jwt;
+
+    #[test]
+    fn issue_jwt_signs_with_a_real_secret() {
+        let token = issue_jwt("a@example.com", "visitor", "not-an-empty-secret").unwrap();
+        assert_eq!(token.split('.').count(), 3);
+    }
+
+    #[test]
+    fn issue_jwt_refuses_an_empty_secret() {
+        assert!(issue_jwt("a@example.com", "visitor", "").is_err());
+    }
 }

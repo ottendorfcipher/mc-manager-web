@@ -35,7 +35,10 @@ thiserror = "2"
 anyhow = "1"
 
 # Auth
-jsonwebtoken = "9"
+# 12.x closes CVE-2026-25537 (claim type confusion; 10.3 fixed exp/nbf, 12.0 the
+# rest). Only HS256 is used, so PEM parsing is off; `rust_crypto` is the pure-Rust
+# backend (no C toolchain needed in the release build).
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 # NOTE: the `oauth2` crate was removed — it was unused (auth/google.rs builds the
 # OAuth URLs manually and performs token exchange via our own reqwest client).
 # Removing it drops the entire legacy reqwest-0.11 / rustls-0.21 / webpki-0.101
@@ -65,7 +68,9 @@ dotenvy = "0.15"
 # TypeScript type generation (dev dependency semantics, but needed at build time)
 ts-rs = { version = "10", features = ["serde-json-impl", "chrono-impl", "uuid-impl"] }
 urlencoding = "2"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+# 9.0.5+ closes CVE-2026-115905/115906/115909. Held at 9.7.x because 9.8+ needs
+# Rust 1.89 and the toolchain is pinned to 1.88 (rust-toolchain.toml).
+zip = { version = "~9.7", default-features = false, features = ["deflate"] }
 time = { version = "0.3", features = ["serde"] }
 tokio-util = { version = "0.7", features = ["io"] }
 

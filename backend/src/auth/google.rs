@@ -84,7 +84,8 @@ pub fn encode_oauth_state(verifier: &str, secret: &str) -> anyhow::Result<String
     Ok(encode(
         &Header::default(),
         &claims,
-        &EncodingKey::from_secret(secret.as_bytes()),
+        // jsonwebtoken 12 rejects an empty HMAC key here instead of signing with it.
+        &EncodingKey::from_secret(secret.as_bytes())?,
     )?)
 }
 
@@ -94,7 +95,8 @@ pub fn decode_oauth_state(token: &str, secret: &str) -> anyhow::Result<OAuthStat
     use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
     Ok(decode::<OAuthStateClaims>(
         token,
-        &DecodingKey::from_secret(secret.as_bytes()),
+        &DecodingKey::from_secret(secret.as_bytes())
+            .context("OAuth state signing key is unusable")?,
         &Validation::new(Algorithm::HS256),
     )
     .context("OAuth state JWT is invalid or expired")?
