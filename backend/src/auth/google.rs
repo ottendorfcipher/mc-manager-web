@@ -57,10 +57,9 @@ struct TokenResponse {
 
 // ── OAuth state JWT ──────────────────────────────────────────────────────────
 //
-// Firebase Hosting strips all Set-Cookie response headers from Cloud Run
-// rewrites **except** for a cookie named `__session`.  Temp cookies
-// (pkce_verifier, oauth_state) set by /auth/login therefore never reach the
-// browser, causing a state-mismatch error on every callback.
+// Some hosting front ends drop Set-Cookie headers from proxied responses, so
+// temp cookies (pkce_verifier, oauth_state) set by /auth/login may never reach
+// the browser, which shows up as a state-mismatch error on every callback.
 //
 // Solution: embed the PKCE verifier directly in the OAuth `state` parameter
 // as a short-lived signed JWT.  Google echoes the state back verbatim, so

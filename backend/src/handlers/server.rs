@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -10,60 +12,46 @@ use crate::{
     auth::middleware::AuthUser,
     db::{audit, world_gamerules},
     error::{AppError, Result},
-    gcloud::instance,
     minecraft::ssh,
     minecraft::console::{self, WeatherKind},
     state::AppState,
 };
 
+// How long a start, stop or restart may take before the request gives up.
+// A stop waits for the world to save, so it needs more than the default SSH
+// limit.
+const SERVICE_ACTION_TIMEOUT: Duration = Duration::from_secs(120);
+
+// What the backend can see of the machine the Minecraft server runs on.
+// `reachable` is whether an SSH call to it succeeded just now.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct HostStatus {
+    pub reachable: bool,
+    pub tailscale_ip: String,
+}
+
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
 pub struct ServerStatus {
-    pub vm: instance::VmStatus,
+    pub host: HostStatus,
     pub service: String,
 }
 
 pub async fn status(State(state): State<AppState>, _: AuthUser) -> Result<Json<ServerStatus>> {
-    // Reach the Minecraft host and check whether the server is up. This works for
-    // both a systemd-managed host (remote) and the bundled container, and no
-    // longer depends on a cloud VM being present.
+    // Ask the Minecraft host itself whether the server is up. This works the
+    // same for a systemd host and for the bundled container.
     let metrics = ssh::fetch_metrics(&state.config).await.ok();
-    let (vm_status, service) = match &metrics {
-        Some(m) if m.service_active => ("RUNNING", "active"),
-        Some(_) => ("RUNNING", "inactive"),
-        None => ("UNREACHABLE", "unknown"),
+    let service = match &metrics {
+        Some(m) if m.service_active => "active",
+        Some(_) => "inactive",
+        None => "unknown",
     };
-    let vm = instance::VmStatus {
-        status: vm_status.to_string(),
-        external_ip: None,
+    let host = HostStatus {
+        reachable: metrics.is_some(),
         tailscale_ip: state.config.tailscale_ip.clone(),
     };
-    Ok(Json(ServerStatus { vm, service: service.to_string() }))
-}
-
-/// POST /api/server/vm/:action  (start | stop | reset)
-pub async fn vm_action(
-    State(state): State<AppState>,
-    actor: AuthUser,
-    Path(action): Path<String>,
-) -> Result<StatusCode> {
-    // Each sub-action requires its own permission so a delegated role granted
-    // only "start" cannot also stop or hard-reset the VM.
-    let perm = match action.as_str() {
-        "start" => "server.vm.start",
-        "stop"  => "server.vm.stop",
-        "reset" => "server.vm.reset",
-        _ => return Err(AppError::BadRequest(format!("Unknown action: {action}"))),
-    };
-    crate::auth::middleware::require_perm(&actor, perm)?;
-    match action.as_str() {
-        "start" => instance::start(&state.config).await?,
-        "stop" => instance::stop(&state.config).await?,
-        "reset" => instance::reset(&state.config).await?,
-        _ => unreachable!("action validated above"),
-    }
-    audit::log(&state.pool, &actor.audit_actor(), "vm_action", None, Some(&action)).await?;
-    Ok(StatusCode::ACCEPTED)
+    Ok(Json(ServerStatus { host, service: service.to_string() }))
 }
 
 /// POST /api/server/service/:action  (start | stop | restart)
@@ -80,7 +68,12 @@ pub async fn service_action(
         _ => return Err(AppError::BadRequest(format!("Unknown action: {action}"))),
     };
     crate::auth::middleware::require_perm(&actor, perm)?;
-    ssh::run(&state.config, &format!("sudo systemctl {action} minecraft")).await?;
+    ssh::run_with_timeout(
+        &state.config,
+        &format!("sudo systemctl {action} minecraft"),
+        SERVICE_ACTION_TIMEOUT,
+    )
+    .await?;
     audit::log(
         &state.pool,
         &actor.audit_actor(),

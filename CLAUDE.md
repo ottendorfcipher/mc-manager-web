@@ -48,7 +48,6 @@ backend/
     handlers/      Axum handlers, one file per feature
     minecraft/     SSH and RCON control plus background runners
     discord/       Discord bot gateway and webhook bridge
-    gcloud/        Google Cloud VM control (only for a Compute Engine host)
     tailscale.rs   Read-only wrapper around the local tailscale CLI
   migrations/      SQL migrations, applied on startup
   bindings/        ts-rs generated TypeScript types

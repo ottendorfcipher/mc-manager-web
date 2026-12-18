@@ -2,7 +2,7 @@
 ///
 /// Each test builds an isolated AppState with an in-memory SQLite database
 /// (full migrations applied + permissions seeded) so tests are hermetic and
-/// require no running Minecraft VM or GCloud credentials.
+/// require no running Minecraft host.
 ///
 /// Authenticated requests are made by minting a real JWT with the same
 /// `issue_jwt` / `JWT_COOKIE` helpers used in production.
@@ -18,7 +18,6 @@ use redstonecipher_server::{build_router, AppState, Config};
 use redstonecipher_server::auth::middleware::{issue_jwt, JWT_COOKIE};
 
 use axum::http::{header, StatusCode};
-use std::path::PathBuf;
 
 // ── Test fixture ─────────────────────────────────────────────────────────────
 
@@ -44,11 +43,6 @@ fn test_cfg() -> Config {
         cloudflare_client_secret: None,
         cloudflare_redirect_uri: None,
         setup_token: None,
-        budget_webhook_token: Some("test_budget_token".into()),
-        gcloud_bin: PathBuf::from("/usr/bin/false"),
-        gcp_project: "test-project".into(),
-        gcp_zone: "us-central1-a".into(),
-        gcp_instance: "test-instance".into(),
         tailscale_ip: "100.0.0.1".into(),
         mc_backup_dir: "/tmp/test_backups".into(),
         mc_server_dir: "/tmp/test_server".into(),
@@ -589,9 +583,9 @@ async fn kill_switch_guard_blocks_mutations_when_engaged() {
 
     let cookie = session_cookie(ADMIN_EMAIL, "global_admin");
 
-    // POST /api/server/vm/start should be blocked (503)
+    // POST /api/server/service/start should be blocked (503)
     let res = srv
-        .post("/api/server/vm/start")
+        .post("/api/server/service/start")
         .add_header(header::COOKIE, cookie.clone())
         .await;
     assert_eq!(
@@ -844,100 +838,100 @@ async fn properties_put_locked_key_returns_403() {
     assert_eq!(res.status_code(), StatusCode::FORBIDDEN);
 }
 
-// ── Budget webhook tests ──────────────────────────────────────────────────────
+// ── Server status and power ──────────────────────────────────────────────────
 
 #[tokio::test]
-async fn budget_webhook_wrong_token_returns_401() {
+async fn server_status_reports_an_unreachable_host() {
+    // A name that can never resolve, so the SSH call fails at once.
+    let cfg = Config { tailscale_ip: "host.invalid".into(), ..test_cfg() };
+    let state = test_state_with_cfg(cfg).await;
+    let srv = TestServer::new(test_router(state)).expect("TestServer::new failed");
+
+    let res = srv
+        .get("/api/server/status")
+        .add_header(header::COOKIE, session_cookie(ADMIN_EMAIL, "global_admin"))
+        .await;
+    assert_eq!(res.status_code(), StatusCode::OK);
+
+    let body: serde_json::Value = res.json();
+    assert_eq!(body["host"]["reachable"], false);
+    assert_eq!(body["host"]["tailscale_ip"], "host.invalid");
+    assert_eq!(body["service"], "unknown");
+    assert!(body.get("vm").is_none(), "the cloud VM block is gone");
+}
+
+#[tokio::test]
+async fn cloud_vm_route_is_gone() {
     let (srv, _) = server().await;
 
-    let payload = serde_json::json!({
-        "message": { "data": null, "attributes": {} },
-        "subscription": "test"
-    });
     let res = srv
-        .post("/internal/budget-alert?token=wrong_token")
-        .json(&payload)
+        .post("/api/server/vm/start")
+        .add_header(header::COOKIE, session_cookie(ADMIN_EMAIL, "global_admin"))
         .await;
-    assert_eq!(res.status_code(), StatusCode::UNAUTHORIZED);
+    assert_eq!(res.status_code(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
-async fn budget_webhook_correct_token_no_data_returns_204() {
+async fn service_action_rejects_an_unknown_action() {
     let (srv, _) = server().await;
 
-    let payload = serde_json::json!({
-        "message": { "data": null, "attributes": {} },
-        "subscription": "test"
-    });
     let res = srv
-        .post("/internal/budget-alert?token=test_budget_token")
-        .json(&payload)
+        .post("/api/server/service/reset")
+        .add_header(header::COOKIE, session_cookie(ADMIN_EMAIL, "global_admin"))
         .await;
-    assert_eq!(res.status_code(), StatusCode::NO_CONTENT);
+    assert_eq!(res.status_code(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
-async fn budget_webhook_100pct_alert_engages_kill_switch() {
-    use base64::{engine::general_purpose::STANDARD, Engine};
-
+async fn service_action_needs_the_service_permission() {
     let (srv, state) = server().await;
-
-    // Build a Pub/Sub message with a 100% alert
-    let alert = serde_json::json!({
-        "costAmount": 25.0,
-        "budgetAmount": 25.0,
-        "alertThresholdExceeded": 1.0
-    });
-    let b64 = STANDARD.encode(alert.to_string());
-    let payload = serde_json::json!({
-        "message": { "data": b64, "attributes": {} },
-        "subscription": "test"
-    });
+    let cookie = seeded_cookie(&state.pool, "visitor@example.test", "visitor").await;
 
     let res = srv
-        .post("/internal/budget-alert?token=test_budget_token")
-        .json(&payload)
+        .post("/api/server/service/stop")
+        .add_header(header::COOKIE, cookie)
         .await;
-    assert_eq!(res.status_code(), StatusCode::NO_CONTENT);
-
-    // Verify the kill-switch was engaged in the DB
-    let ks = redstonecipher_server::db::kill_switch::status(&state.pool)
-        .await
-        .expect("status query failed");
-    assert!(
-        ks.is_engaged(),
-        "kill-switch should be engaged after 100% budget alert"
-    );
+    assert_eq!(res.status_code(), StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]
-async fn budget_webhook_50pct_alert_does_not_engage_kill_switch() {
-    use base64::{engine::general_purpose::STANDARD, Engine};
+async fn cloud_billing_webhook_is_gone() {
+    let (srv, _) = server().await;
 
-    let (srv, state) = server().await;
-
-    let alert = serde_json::json!({
-        "costAmount": 12.5,
-        "budgetAmount": 25.0,
-        "alertThresholdExceeded": 0.5
-    });
-    let b64 = STANDARD.encode(alert.to_string());
-    let payload = serde_json::json!({
-        "message": { "data": b64, "attributes": {} },
-        "subscription": "test"
-    });
-
-    srv.post("/internal/budget-alert?token=test_budget_token")
-        .json(&payload)
+    let res = srv
+        .post("/internal/budget-alert?token=anything")
+        .json(&serde_json::json!({ "message": { "data": null } }))
         .await;
+    assert_eq!(res.status_code(), StatusCode::NOT_FOUND);
+}
 
-    let ks = redstonecipher_server::db::kill_switch::status(&state.pool)
+#[tokio::test]
+async fn cloud_vm_permissions_are_removed() {
+    let (_, state) = server().await;
+
+    for (table, column) in [
+        ("permissions", "key"),
+        ("role_permissions", "permission_key"),
+        ("user_permission_overrides", "permission_key"),
+    ] {
+        let left: i64 = sqlx::query_scalar(&format!(
+            "SELECT COUNT(*) FROM {table} WHERE {column} LIKE 'server.vm.%'"
+        ))
+        .fetch_one(&state.pool)
         .await
-        .expect("status query failed");
-    assert!(
-        !ks.is_engaged(),
-        "50% alert should NOT engage the kill-switch"
-    );
+        .expect("count query failed");
+        assert_eq!(left, 0, "{table} still holds a server.vm permission");
+    }
+
+    // The power controls that replace them are still seeded.
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM permissions \
+         WHERE key IN ('server.service.start', 'server.service.stop')",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .expect("count query failed");
+    assert_eq!(kept, 2);
 }
 
 // ── User management tests ─────────────────────────────────────────────────────

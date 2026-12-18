@@ -97,23 +97,34 @@ const WEATHER_PRESETS = [
   { label: "⛈️ Thunder", kind: "thunder", gif: "/weather/stormy.gif", poster: "/weather/stormy.png" },
 ];
 
-const VM_STEPS: Record<string, { after: number; text: string }[]> = {
+type PowerAction = "start" | "stop" | "restart";
+
+const POWER_STEPS: Record<PowerAction, { after: number; text: string }[]> = {
   start: [
-    { after: 0,  text: "Requesting VM start…" },
-    { after: 5,  text: "VM is booting…" },
-    { after: 30, text: "Starting Minecraft service…" },
-    { after: 75, text: "Almost ready…" },
+    { after: 0,  text: "Starting the Minecraft server…" },
+    { after: 10, text: "Waiting for it to come up…" },
   ],
   stop: [
-    { after: 0,  text: "Saving world and stopping…" },
-    { after: 10, text: "Shutting down Minecraft service…" },
-    { after: 25, text: "Stopping VM…" },
+    { after: 0,  text: "Saving the world and stopping…" },
+    { after: 15, text: "Waiting for the server to shut down…" },
   ],
-  reset: [
-    { after: 0, text: "Restarting Minecraft process…" },
-    { after: 5, text: "Waiting for service to come up…" },
+  restart: [
+    { after: 0,  text: "Saving the world and stopping…" },
+    { after: 15, text: "Starting the server again…" },
   ],
 };
+
+const POWER_DONE: Record<PowerAction, string> = {
+  start:   "Server started",
+  stop:    "Server stopped",
+  restart: "Server restarted",
+};
+
+function powerStatusLabel(status: ServerStatus | undefined): string {
+  if (!status) return "…";
+  if (!status.host.reachable) return "Host unreachable";
+  return status.service === "active" ? "Running" : "Stopped";
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -229,6 +240,7 @@ export function ServerPage() {
   const { user, hasPerm } = useAuthStore();
   const qc = useQueryClient();
   const canControl     = user?.permissions.can_control_server ?? false;
+  const canStop        = hasPerm("server.service.stop");
   const canManageWl    = hasPerm("server.whitelist.manage");
 
   // Server status
@@ -253,22 +265,30 @@ export function ServerPage() {
     enabled:  canManageWl,
   });
 
-  // VM actions with step-text animation
-  const [pendingAction, setPendingAction] = useState<string | null>(null);
-  const [vmStepText,    setVmStepText]    = useState("");
-  const vmTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  // Start, stop and restart, with step text while the request is running
+  const [pendingAction, setPendingAction] = useState<PowerAction | null>(null);
+  const [powerStepText, setPowerStepText] = useState("");
+  const powerTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
-  const vmMut = useMutation({
-    mutationFn: (action: string) => api.post(`/server/vm/${action}`, {}),
+  const powerMut = useMutation({
+    mutationFn: (action: PowerAction) => api.post(`/server/service/${action}`, {}),
     onMutate: (action) => {
       setPendingAction(action);
-      vmTimersRef.current.forEach(clearTimeout);
-      vmTimersRef.current = [];
-      (VM_STEPS[action] ?? []).forEach(({ after, text }) => {
-        vmTimersRef.current.push(setTimeout(() => setVmStepText(text), after * 1000));
-      });
+      powerTimersRef.current.forEach(clearTimeout);
+      powerTimersRef.current = POWER_STEPS[action].map(({ after, text }) =>
+        setTimeout(() => setPowerStepText(text), after * 1000),
+      );
     },
-    onSettled: () => { setPendingAction(null); setVmStepText(""); qc.invalidateQueries({ queryKey: ["server-status"] }); },
+    onSuccess: (_, action) => toast.success(POWER_DONE[action]),
+    onError:   (e: Error) => toast.error(e.message),
+    onSettled: () => {
+      powerTimersRef.current.forEach(clearTimeout);
+      powerTimersRef.current = [];
+      setPendingAction(null);
+      setPowerStepText("");
+      qc.invalidateQueries({ queryKey: ["server-status"] });
+      qc.invalidateQueries({ queryKey: ["metrics"] });
+    },
   });
 
   // Difficulty (live command, no restart needed)
@@ -420,24 +440,26 @@ export function ServerPage() {
         )}
       </div>
 
-      {/* ── VM Controls ─────────────────────────────────────────────────────── */}
+      {/* ── Server power ────────────────────────────────────────────────────── */}
       {canControl && (
         <div className="card space-y-3">
           <SectionHeader>⚡ Server Power</SectionHeader>
           <p className="text-sm text-meta">
-            Stop ends all player sessions but preserves the world. Force Reset restarts the Minecraft process — use only if the server is unresponsive.
+            Stop and Restart save the world first and end all player sessions.
           </p>
           <div className="flex gap-2 flex-wrap items-center">
-            <button onClick={() => vmMut.mutate("start")} disabled={vmMut.isPending} className="btn-primary text-sm">▶ Start</button>
-            <button onClick={() => vmMut.mutate("stop")}  disabled={vmMut.isPending} className="btn-danger text-sm">■ Stop</button>
-            <button onClick={() => vmMut.mutate("reset")} disabled={vmMut.isPending} className="btn-secondary text-sm">↺ Force Reset</button>
-            <span className="text-xs text-meta ml-auto">Status: {serverStatus?.vm.status ?? "…"}</span>
+            <button onClick={() => powerMut.mutate("start")} disabled={powerMut.isPending} className="btn-primary text-sm">▶ Start</button>
+            {canStop && (
+              <button onClick={() => powerMut.mutate("stop")} disabled={powerMut.isPending} className="btn-danger text-sm">■ Stop</button>
+            )}
+            <button onClick={() => powerMut.mutate("restart")} disabled={powerMut.isPending} className="btn-secondary text-sm">↺ Restart</button>
+            <span className="text-xs text-meta ml-auto">Status: {powerStatusLabel(serverStatus)}</span>
           </div>
-          {vmMut.isPending && pendingAction && (
+          {powerMut.isPending && pendingAction && (
             <div role="status" aria-live="polite" className="space-y-1.5">
               <div className="flex items-center gap-2 text-sm text-[#5B9BF0]">
                 <div className="w-3.5 h-3.5 border-2 border-[#5B9BF0] border-t-transparent rounded-full animate-spin flex-shrink-0" aria-hidden />
-                <span>{vmStepText || `VM ${pendingAction} in progress…`}</span>
+                <span>{powerStepText || "Working…"}</span>
               </div>
               <div className="h-1 w-full rounded-full bg-[#E5E2DE] dark:bg-[#363944] overflow-hidden">
                 <div className="h-full w-1/3 rounded-full bg-[#5B9BF0] animate-[progress_1.4s_ease-in-out_infinite]" aria-hidden />

@@ -229,9 +229,9 @@ export function DashboardPage() {
   });
 
   const online    = livePlayers.filter((p) => p.online);
-  const vmStatus  = status?.vm?.status ?? "…";
   const gameActive = metrics?.service_active ?? (status?.service === "active");
-  const serverIP   = status?.vm?.tailscale_ip;
+  const hostDown   = status?.host?.reachable === false;
+  const serverIP   = status?.host?.tailscale_ip;
   const np         = musicState?.now_playing;
 
   // Merge online status into snapshots for the player cards
@@ -269,8 +269,10 @@ export function DashboardPage() {
               </div>
               <p className="text-sm text-meta mt-0.5">
                 {gameActive
-                  ? `${online.length > 0 ? `${online.length} player${online.length !== 1 ? "s" : ""} online` : "No players online"} · VM ${vmStatus}`
-                  : "Minecraft service is not running"}
+                  ? (online.length > 0 ? `${online.length} player${online.length !== 1 ? "s" : ""} online` : "No players online")
+                  : hostDown
+                    ? "Cannot reach the Minecraft host"
+                    : "Minecraft server is not running"}
               </p>
               {/* Online player mini-faces */}
               {online.length > 0 && (
