@@ -70,7 +70,7 @@ ts-rs = { version = "10", features = ["serde-json-impl", "chrono-impl", "uuid-im
 urlencoding = "2"
 # 9.0.5+ closes CVE-2026-115905/115906/115909. Held at 9.7.x because 9.8+ needs
 # Rust 1.89 and the toolchain is pinned to 1.88 (rust-toolchain.toml).
-zip = { version = "~9.7", default-features = false, features = ["deflate"] }
+zip = { version = "~9.9", default-features = false, features = ["deflate"] }
 time = { version = "0.3", features = ["serde"] }
 tokio-util = { version = "0.7", features = ["io"] }
 
