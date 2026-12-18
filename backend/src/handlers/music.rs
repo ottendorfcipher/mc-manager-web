@@ -853,7 +853,7 @@ pub async fn rebuild_resource_pack(
     // Copy template entries except sounds.json (we'll regenerate it).
     for i in 0..tpl_archive.len() {
         let mut entry = tpl_archive.by_index(i)?;
-        let name = entry.name().to_owned();
+        let name = entry.name()?.into_owned();
         if name.ends_with("sounds.json") || name.ends_with("README.txt") {
             continue;
         }
@@ -1062,7 +1062,10 @@ fn parse_pack_sounds(pack_path: &str) -> Vec<DetectedSound> {
         };
 
         // Only process assets/<namespace>/sounds.json
-        let name = entry.name().to_owned();
+        let name = match entry.name() {
+            Ok(n)  => n.into_owned(),
+            Err(_) => continue,
+        };
         let parts: Vec<&str> = name.splitn(4, '/').collect();
         if parts.len() != 3
             || parts[0] != "assets"

@@ -27,7 +27,11 @@ pub fn read_plugin_meta(jar_bytes: &[u8]) -> anyhow::Result<PluginMeta> {
         let mut found: Option<String> = None;
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i)?;
-            let name = entry.name().to_lowercase();
+            // zip 9 returns an error for an entry name it cannot decode; such an
+            // entry cannot be plugin.yml, so skip it and keep looking.
+            let Ok(name) = entry.name().map(|n| n.to_lowercase()) else {
+                continue;
+            };
             if name == "plugin.yml" || name.ends_with("/plugin.yml") {
                 let mut s = String::new();
                 entry.read_to_string(&mut s)?;
@@ -249,5 +253,31 @@ mod tests {
     fn rejects_non_jar() {
         assert!(safe_plugin_filename("evil.sh").is_err());
         assert!(safe_plugin_filename("").is_err());
+    }
+
+    /// Build an in-memory jar holding one deflated file.
+    fn jar_with(path: &str, body: &str) -> Vec<u8> {
+        use std::io::Write;
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::<u8>::new()));
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        writer.start_file(path, opts).unwrap();
+        writer.write_all(body.as_bytes()).unwrap();
+        writer.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn reads_plugin_yml_from_a_jar() {
+        let jar = jar_with("plugin.yml", "name: Demo\nversion: 1.2.3\n");
+        let meta = super::read_plugin_meta(&jar).unwrap();
+        assert_eq!(meta.name, "Demo");
+        assert_eq!(meta.version, "1.2.3");
+    }
+
+    #[test]
+    fn jar_without_plugin_yml_is_an_error() {
+        let jar = jar_with("README.txt", "nothing here");
+        assert!(super::read_plugin_meta(&jar).is_err());
+        assert!(super::read_plugin_meta(b"not a zip").is_err());
     }
 }
