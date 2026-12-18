@@ -9,7 +9,7 @@ use axum::Json;
 use crate::{
     auth::middleware::AuthUser,
     error::Result,
-    gcloud::tailscale::{self, TsDevice},
+    tailscale::{self, TsDevice},
 };
 
 /// GET /api/tailscale/my-devices

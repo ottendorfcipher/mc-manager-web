@@ -18,6 +18,7 @@ pub mod notify;
 pub mod security;
 pub mod setup;
 pub mod state;
+pub mod tailscale;
 pub mod validation;
 
 // Re-export for integration tests and main.rs

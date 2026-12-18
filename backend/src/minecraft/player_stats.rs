@@ -19,7 +19,7 @@
 //!
 //! We return the raw JSON to the frontend; presentation is handled there.
 
-use crate::{config::Config, error::Result, gcloud::ssh};
+use crate::{config::Config, error::Result, minecraft::ssh};
 
 /// Read the raw stats JSON for a player by UUID.
 /// Returns `None` if the file doesn't exist (player has never joined).

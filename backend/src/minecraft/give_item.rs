@@ -3,7 +3,7 @@ use std::time::Duration;
 use crate::{
     config::Config,
     error::{AppError, Result},
-    gcloud::ssh,
+    minecraft::ssh,
 };
 
 /// Give `count` of `item_id` to a player.

@@ -56,7 +56,7 @@ pub async fn ensure_lobby_dimension(cfg: &Config) -> Result<()> {
     //
     // First-deploy ergonomics: if this is the very first call (no log
     // mentions "lobby" yet), we restart + verify proactively.
-    let needs_restart = !crate::gcloud::ssh::run_with_timeout(
+    let needs_restart = !crate::minecraft::ssh::run_with_timeout(
         cfg,
         &format!(
             "grep -F 'redstonecipher:lobby' '{}/logs/latest.log' 2>/dev/null | head -1",

@@ -954,7 +954,7 @@ pub async fn rebuild_resource_pack(
     //    plugin shutdown + chunk load on cold start), well over our 30 s
     //    SSH timeout.  We don't need to wait for it to come back; clients
     //    will retry the resource pack on reconnect.
-    match crate::gcloud::ssh::run(cfg, "sudo systemctl restart --no-block minecraft").await {
+    match crate::minecraft::ssh::run(cfg, "sudo systemctl restart --no-block minecraft").await {
         Ok(_)  => {
             tracing::info!("rebuild_pack: restarted MC server for new resource pack");
             // The kick interrupted any in-progress zone music, so any

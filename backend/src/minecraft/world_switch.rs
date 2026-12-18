@@ -3,7 +3,7 @@ use std::time::Duration;
 use crate::{
     config::Config,
     error::{AppError, Result},
-    gcloud::ssh,
+    minecraft::ssh,
 };
 
 const SWITCH_SCRIPT: &str = "/opt/minecraft/scripts/world-switch.sh";

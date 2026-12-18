@@ -23,7 +23,7 @@ use tracing::warn;
 use crate::{
     config::Config,
     db::credits::{CreditLine, ScrollingCredits},
-    gcloud::ssh,
+    minecraft::ssh,
 };
 
 /// Set of `(zone_id, player_ign)` pairs with credits currently playing.

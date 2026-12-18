@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use crate::{config::Config, error::Result, gcloud::ssh};
+use crate::{config::Config, error::Result, minecraft::ssh};
 
 /// Per-player stats keyed by stat path.
 pub type PlayerStats = HashMap<String, i64>;

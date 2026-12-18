@@ -18,7 +18,7 @@ use crate::{
     auth::middleware::AuthUser,
     db::{chat, players, users},
     error::{AppError, Result},
-    gcloud::ssh,
+    minecraft::ssh,
     state::AppState,
 };
 

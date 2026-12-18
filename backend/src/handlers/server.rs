@@ -10,7 +10,8 @@ use crate::{
     auth::middleware::AuthUser,
     db::{audit, world_gamerules},
     error::{AppError, Result},
-    gcloud::{instance, ssh},
+    gcloud::instance,
+    minecraft::ssh,
     minecraft::console::{self, WeatherKind},
     state::AppState,
 };
@@ -150,7 +151,7 @@ pub async fn set_gamerule(
     // the console command, and persist the normalised forms.
     let (stored_rule, stored_value, applied) = if rule == "difficulty" {
         let level = crate::validation::validate_difficulty(&body.value)?;
-        let applied = crate::gcloud::ssh::fifo_command(
+        let applied = crate::minecraft::ssh::fifo_command(
             &state.config,
             &format!("difficulty {level}"),
         )

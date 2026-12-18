@@ -12,6 +12,7 @@ pub mod countdown;
 pub mod credits_runner;
 pub mod cron;
 pub mod scheduled_runner;
+pub mod ssh;
 pub mod countdown_runner;
 pub mod dimensions;
 pub mod give_item;

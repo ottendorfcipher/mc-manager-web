@@ -1,6 +1,6 @@
 use axum::{extract::State, Json};
 
-use crate::{auth::middleware::AuthUser, gcloud::ssh, state::AppState};
+use crate::{auth::middleware::AuthUser, minecraft::ssh, state::AppState};
 
 /// GET /api/metrics  — returns a single metrics snapshot (polled by the frontend).
 ///

@@ -48,6 +48,8 @@ backend/
     handlers/      Axum handlers, one file per feature
     minecraft/     SSH and RCON control plus background runners
     discord/       Discord bot gateway and webhook bridge
+    gcloud/        Google Cloud VM control (only for a Compute Engine host)
+    tailscale.rs   Read-only wrapper around the local tailscale CLI
   migrations/      SQL migrations, applied on startup
   bindings/        ts-rs generated TypeScript types
 frontend/
@@ -72,9 +74,10 @@ jobs (Modrinth backed).
 
 Long-lived Tokio tasks drive in-game state: chat watcher, music and music zones,
 countdowns, rising oceans, bounties, lobbies, scrolling credits, pin HUD,
-scheduled jobs (cron), player stats, plugin health, and the plugin updater. SSH
-and RCON plumbing lives in `console.rs`, `players.rs`, `dimensions.rs`, and
-`world_switch.rs`.
+scheduled jobs (cron), player stats, plugin health, and the plugin updater.
+`minecraft/ssh.rs` is the one place that runs commands on the Minecraft host;
+the console and RCON plumbing built on it lives in `console.rs`, `players.rs`,
+`dimensions.rs`, and `world_switch.rs`.
 
 ## Key concepts
 

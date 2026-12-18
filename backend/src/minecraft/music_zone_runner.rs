@@ -32,7 +32,7 @@ use tracing::warn;
 use crate::{
     config::Config,
     db::{credits, music_queue, music_zones, player_snapshots},
-    gcloud::ssh,
+    minecraft::ssh,
     minecraft::{console, credits_runner, credits_runner::ActiveCreditsSet, music as mc_music},
 };
 

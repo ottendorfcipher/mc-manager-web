@@ -27,7 +27,7 @@ use tracing::warn;
 use crate::{
     config::Config,
     db::{map_pins, player_snapshots, prefs},
-    gcloud::ssh,
+    minecraft::ssh,
 };
 
 /// How often the bossbar is refreshed (name + distance + fill).
