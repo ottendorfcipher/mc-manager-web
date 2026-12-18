@@ -136,9 +136,9 @@ pub async fn create(
         return Err(AppError::BadRequest("reward interval must be at least 60 seconds".into()));
     }
 
-    // Validate reward items JSON
-    let _items: Vec<String> = serde_json::from_str(&body.reward_items_json)
-        .map_err(|_| AppError::BadRequest("reward_items_json must be a JSON array of strings".into()))?;
+    // Every reward entry becomes part of a `give` console command, so each one
+    // is checked here, not only the JSON shape.
+    crate::validation::validate_reward_items_json(&body.reward_items_json)?;
 
     // Validate rising_oceans_id if provided
     if let Some(ro_id) = body.rising_oceans_id {

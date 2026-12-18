@@ -88,12 +88,72 @@ pub fn validate_item_id(id: &str) -> Result<&str> {
     }
     // Strip optional namespace prefix for validation of each segment.
     let check = id.strip_prefix("minecraft:").unwrap_or(id);
+    if check.is_empty() {
+        return Err(AppError::BadRequest("item_id must name an item".into()));
+    }
     if !check.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-' || c == '/') {
         return Err(AppError::BadRequest(
             "item_id contains invalid characters (expected lowercase letters, digits, _, -, /)".into(),
         ));
     }
     Ok(id)
+}
+
+// ── Bounty reward entries ─────────────────────────────────────────────────────
+//
+// A reward entry is `<item_id>` or `<item_id> <count>`, for example
+// `minecraft:diamond 3`. The bounty runner places the item id directly into a
+// `give <ign> <item_id> <count>` console command, so the id is held to the same
+// character set as every other item id and the count to a single stack.
+
+/// Largest count one reward entry may give (a full stack).
+pub const MAX_REWARD_COUNT: u32 = 64;
+/// Most reward entries one bounty board may carry.
+pub const MAX_REWARD_ITEMS: usize = 16;
+
+/// Validate one reward entry. Returns `(item_id, count)` on success; the count
+/// is 1 when the entry does not give one.
+pub fn validate_reward_item(entry: &str) -> Result<(&str, u32)> {
+    let mut parts = entry.split_whitespace();
+    let raw_id = parts
+        .next()
+        .ok_or_else(|| AppError::BadRequest("reward item must not be empty".into()))?;
+    let item_id = validate_item_id(raw_id)?;
+    let count = match parts.next() {
+        None => 1,
+        Some(raw) => raw
+            .parse::<u32>()
+            .ok()
+            .filter(|n| (1..=MAX_REWARD_COUNT).contains(n))
+            .ok_or_else(|| {
+                AppError::BadRequest(format!(
+                    "reward count must be a whole number from 1 to {MAX_REWARD_COUNT}"
+                ))
+            })?,
+    };
+    if parts.next().is_some() {
+        return Err(AppError::BadRequest(
+            "reward item must be an item id, optionally followed by a count".into(),
+        ));
+    }
+    Ok((item_id, count))
+}
+
+/// Validate a `reward_items_json` payload: a JSON array of at most
+/// `MAX_REWARD_ITEMS` reward entries. An empty array (no reward) is allowed.
+pub fn validate_reward_items_json(json: &str) -> Result<()> {
+    let items: Vec<String> = serde_json::from_str(json).map_err(|_| {
+        AppError::BadRequest("reward_items_json must be a JSON array of strings".into())
+    })?;
+    if items.len() > MAX_REWARD_ITEMS {
+        return Err(AppError::BadRequest(format!(
+            "a bounty board can carry at most {MAX_REWARD_ITEMS} reward items"
+        )));
+    }
+    for item in &items {
+        validate_reward_item(item)?;
+    }
+    Ok(())
 }
 
 // ── Minecraft gamerule validation ─────────────────────────────────────────────
@@ -195,6 +255,48 @@ mod tests {
         assert_eq!(validate_difficulty(" peaceful ").unwrap(), "peaceful");
         assert!(validate_difficulty("nightmare").is_err());
         assert!(validate_difficulty("4").is_err());
+    }
+
+    #[test]
+    fn item_id_rules() {
+        assert_eq!(validate_item_id("minecraft:diamond").unwrap(), "minecraft:diamond");
+        assert_eq!(validate_item_id("music_disc_cat").unwrap(), "music_disc_cat");
+        assert!(validate_item_id("").is_err());
+        assert!(validate_item_id("minecraft:").is_err()); // namespace with no item
+        assert!(validate_item_id("other:diamond").is_err()); // unknown namespace
+        assert!(validate_item_id("diamond[custom_name=x]").is_err()); // components
+        assert!(validate_item_id("diamond;op").is_err()); // metacharacter
+    }
+
+    #[test]
+    fn reward_item_rules() {
+        assert_eq!(validate_reward_item("minecraft:diamond 3").unwrap(), ("minecraft:diamond", 3));
+        assert_eq!(validate_reward_item("minecraft:diamond").unwrap(), ("minecraft:diamond", 1));
+        assert_eq!(validate_reward_item("  golden_apple   64 ").unwrap(), ("golden_apple", 64));
+        assert!(validate_reward_item("").is_err());
+        assert!(validate_reward_item("   ").is_err());
+        assert!(validate_reward_item("minecraft:diamond 0").is_err()); // below one
+        assert!(validate_reward_item("minecraft:diamond 65").is_err()); // above a stack
+        assert!(validate_reward_item("minecraft:diamond lots").is_err()); // not a number
+        assert!(validate_reward_item("minecraft:diamond 3 extra").is_err()); // trailing token
+        assert!(validate_reward_item("diamond{Enchantments:[]} 1").is_err()); // item data
+        assert!(validate_reward_item("@a 1").is_err()); // selector in place of an id
+    }
+
+    #[test]
+    fn reward_items_json_rules() {
+        assert!(validate_reward_items_json(r#"["minecraft:diamond 3","golden_apple"]"#).is_ok());
+        assert!(validate_reward_items_json("[]").is_ok()); // no reward is allowed
+        assert!(validate_reward_items_json("not json").is_err());
+        assert!(validate_reward_items_json(r#"{"item":"diamond"}"#).is_err()); // not an array
+        assert!(validate_reward_items_json("[1,2]").is_err()); // not strings
+        assert!(validate_reward_items_json(r#"["minecraft:diamond 3","bad id"]"#).is_err());
+
+        let at_limit = serde_json::to_string(&vec!["minecraft:diamond 1"; MAX_REWARD_ITEMS]).unwrap();
+        assert!(validate_reward_items_json(&at_limit).is_ok());
+        let over_limit =
+            serde_json::to_string(&vec!["minecraft:diamond 1"; MAX_REWARD_ITEMS + 1]).unwrap();
+        assert!(validate_reward_items_json(&over_limit).is_err());
     }
 
     #[test]
