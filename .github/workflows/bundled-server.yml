@@ -98,11 +98,25 @@ jobs:
           test "$(ssh_mc 'systemctl is-active minecraft')" = active
           echo "ok   - server is back after the restart"
 
+          # Let it finish starting, so the next step stops a running server.
+          # A server only runs console commands once it is up.
+          ssh_mc 'printf "%s\n" "say booted-again" | timeout 5 tee -a /opt/minecraft/console.fifo > /dev/null'
+          for _ in $(seq 1 150); do
+            docker exec mc grep -qF booted-again /opt/minecraft/server/logs/latest.log && break
+            sleep 2
+          done
+          docker exec mc grep -qF booted-again /opt/minecraft/server/logs/latest.log
+          echo "ok   - server finished starting"
+
       - name: The container stops cleanly
         run: |
           docker stop --time 90 mc
           test "$(docker inspect -f '{{.State.ExitCode}}' mc)" = 0
           docker logs mc 2>&1 | grep -F '[mc] server down'
+          # After the supervisor was told to stop, the server ran its own
+          # shutdown, which is what saves the worlds.
+          docker logs mc 2>&1 | awk '/\[mc\] container stopping/ { seen = 1 } seen' \
+            | grep -F 'Stopping server'
 
       - name: Container log
         if: always()
