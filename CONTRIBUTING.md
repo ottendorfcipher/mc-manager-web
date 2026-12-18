@@ -36,6 +36,17 @@ cd frontend && npm run typecheck && npm run lint && npx vite build
 `cargo test` also regenerates the TypeScript bindings in `backend/bindings/`. If
 they change, mirror the update into `frontend/src/types/` and commit it.
 
+If you change the bundled Minecraft image (`docker/mc/`), also run its service
+control test. It needs only Docker, uses a stand-in for the Minecraft server,
+and takes about half a minute:
+
+```bash
+docker/mc/test/run-local.sh
+```
+
+The `Bundled server` workflow repeats the same checks against the real image
+and a real PaperMC on every pull request that touches the image or `scripts/`.
+
 ## Pull requests
 
 Keep each pull request focused on one change. Write a clear title and a short

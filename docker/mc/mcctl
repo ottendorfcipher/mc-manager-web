@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Control command for the bundled PaperMC server.
+#
+#   mcctl start | stop | restart [--no-block]
+#   mcctl is-active      prints "active" (exit 0) or "inactive" (exit 3)
+#   mcctl started-at     prints when the server started, in epoch seconds
+#
+# It records the wanted state and waits for mc-supervisor to act on it. See
+# mc-supervisor for the other half.
+set -euo pipefail
+
+# shellcheck source=docker/mc/common.sh
+. "${MC_LIB_DIR:-/usr/local/lib/minecraft}/common.sh"
+
+readonly START_TIMEOUT_SECS=20
+# How long a console "stop" gets before a signal is sent instead.
+readonly CONSOLE_STOP_TIMEOUT_SECS="${MC_STOP_TIMEOUT_SECS:-60}"
+readonly SIGNAL_STOP_TIMEOUT_SECS=30
+readonly KILL_TIMEOUT_SECS=10
+readonly LOCK_TIMEOUT_SECS=180
+
+die() {
+  echo "mcctl: $*" >&2
+  exit 1
+}
+
+usage() {
+  echo "usage: mcctl start | stop | restart [--no-block] | is-active | started-at" >&2
+  exit 64
+}
+
+require_supervisor() {
+  [ -f "$MC_DESIRED_FILE" ] || die "the server supervisor is not running"
+}
+
+# Wait until the server is "up" or "down" ($1), for at most $2 seconds.
+wait_for() {
+  local want="$1"
+  local deadline=$(( SECONDS + $2 ))
+  local now
+  while :; do
+    if mc_server_pid >/dev/null; then now=up; else now=down; fi
+    [ "$now" = "$want" ] && return 0
+    [ "$SECONDS" -ge "$deadline" ] && return 1
+    sleep 0.2
+  done
+}
+
+# One start, stop or restart at a time.
+take_lock() {
+  exec 9>"$MC_LOCK_FILE"
+  flock -w "$LOCK_TIMEOUT_SECS" 9 || die "another start or stop is still in progress"
+}
+
+do_start() {
+  # Already running: there is nothing to ask for.
+  if mc_server_pid >/dev/null; then
+    return 0
+  fi
+  mc_set_desired up
+  wait_for up "$START_TIMEOUT_SECS" \
+    || die "the server did not start within ${START_TIMEOUT_SECS}s"
+}
+
+do_stop() {
+  local pid
+  mc_set_desired down
+  pid="$(mc_server_pid)" || return 0
+  # Ask through the console first, as an admin would, so the server and its
+  # plugins shut down in their own order. The write cannot hang: `timeout`
+  # ends it if nothing is reading the pipe.
+  printf 'stop\n' | timeout 5 tee -a "$MC_FIFO" >/dev/null 2>&1 || true
+  wait_for down "$CONSOLE_STOP_TIMEOUT_SECS" && return 0
+  # No answer from the console. SIGTERM still runs the JVM's shutdown hooks.
+  kill -TERM "$pid" 2>/dev/null || true
+  wait_for down "$SIGNAL_STOP_TIMEOUT_SECS" && return 0
+  kill -KILL "$pid" 2>/dev/null || true
+  wait_for down "$KILL_TIMEOUT_SECS" || die "the server would not stop"
+}
+
+verb="${1:-}"
+[ -n "$verb" ] || usage
+shift
+
+no_block=0
+for arg in "$@"; do
+  case "$arg" in
+    --no-block) no_block=1 ;;
+    *) usage ;;
+  esac
+done
+
+case "$verb" in
+  start)
+    require_supervisor
+    take_lock
+    do_start
+    ;;
+  stop)
+    require_supervisor
+    take_lock
+    do_stop
+    ;;
+  restart)
+    require_supervisor
+    if [ "$no_block" -eq 1 ]; then
+      # Return at once and restart in the background, detached from the
+      # caller's terminal and output so an SSH session can close.
+      setsid "$0" restart </dev/null >/dev/null 2>&1 &
+      exit 0
+    fi
+    take_lock
+    do_stop
+    do_start
+    ;;
+  is-active)
+    if mc_server_pid >/dev/null; then
+      echo active
+    else
+      echo inactive
+      exit 3
+    fi
+    ;;
+  started-at)
+    mc_server_pid >/dev/null || exit 3
+    cat "$MC_STARTED_FILE"
+    ;;
+  *)
+    usage
+    ;;
+esac

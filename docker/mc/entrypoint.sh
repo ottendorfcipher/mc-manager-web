@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# mc container entrypoint. Installs the backend's SSH key, starts sshd, then
-# provisions and runs PaperMC with a console pipe the backend writes commands to.
+# mc container entrypoint. Installs the backend's SSH key, starts sshd,
+# provisions PaperMC, then hands over to mc-supervisor, which runs the server
+# and lets the backend start, stop and restart it.
 set -euo pipefail
 
 MC=/opt/minecraft
@@ -54,14 +55,26 @@ motd=redstoneCipher
 EOF
 fi
 
-# 4. Console bridge: the backend writes commands into console.fifo over SSH. We
-#    open the fifo read-write on fd 3 (so it never sees EOF) and give it to the
-#    server as stdin, so each line written becomes a console command. This is
-#    more reliable than piping `tail`, which block-buffers small writes and never
-#    flushes them to the server.
-[ -p "$FIFO" ] || { rm -f "$FIFO"; mkfifo "$FIFO"; }
+# 4. What the backend's remote commands expect to find on this host. The data
+#    volume hides whatever the image put under /opt/minecraft, so refresh these
+#    from the image on every start. That is also how a rebuilt image delivers
+#    updated scripts to an existing volume.
+mkdir -p "$MC/scripts" "$MC/worlds" "$MC/backups"
+rsync -a /usr/local/share/minecraft/scripts/ "$MC/scripts/"
+#    The Python environment (nbtlib) the player-data scripts run in.
+if [ -L "$MC/venv" ] || [ ! -e "$MC/venv" ]; then
+  ln -sfn /usr/local/share/minecraft/venv "$MC/venv"
+fi
 
-cd "$SRV"
+# 5. The server runs as the unprivileged "minecraft" user, as it does on a
+#    systemd host, so its files must belong to that user. Only files that do
+#    not already are touched, which keeps this quick on a large world.
+[ -p "$FIFO" ] || { rm -f "$FIFO"; mkfifo "$FIFO"; }
+find "$SRV" "$MC/worlds" "$MC/backups" "$FIFO" ! -user minecraft \
+  -exec chown -h minecraft:minecraft {} +
+
+# 6. Run the server under the supervisor. The console bridge (the backend
+#    writes commands into console.fifo over SSH, and each line becomes a console
+#    command) is set up there, each time the server starts.
 echo "[mc] starting PaperMC"
-exec 3<>"$FIFO"
-exec java -Xms1G -Xmx"${MC_MAX_MEMORY:-2G}" -jar server.jar --nogui <&3
+exec /usr/local/bin/mc-supervisor

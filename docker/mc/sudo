@@ -1,0 +1,19 @@
+#!/bin/sh
+# Stand-in for sudo inside the bundled Minecraft container.
+#
+# The backend connects to the Minecraft host as root and still prefixes some
+# commands with sudo, which matters on a host where it logs in as someone else.
+# Here the caller is already root, so run the command as it is. Options (such
+# as -u) are refused, so a command that expects another user fails loudly
+# instead of quietly running as root.
+case "${1:-}" in
+  "")
+    echo "sudo (bundled stand-in): no command given" >&2
+    exit 64
+    ;;
+  -*)
+    echo "sudo (bundled stand-in): options are not supported: $1" >&2
+    exit 64
+    ;;
+esac
+exec "$@"
