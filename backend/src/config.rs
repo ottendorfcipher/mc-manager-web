@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 /// All configuration is loaded from environment variables at startup.
 /// The application panics immediately if a required value is missing —
 /// fail-fast beats debugging mysterious runtime errors (Pragmatic Programmer §34).
@@ -29,13 +27,8 @@ pub struct Config {
     /// Override for the Cloudflare OIDC callback URL. Defaults to
     /// `{site_url}/auth/callback/cloudflare`.
     pub cloudflare_redirect_uri: Option<String>,
-    /// Shared secret for the Pub/Sub budget webhook. When `None` the webhook
-    /// endpoint returns 404, keeping the surface area small in dev.
-    pub budget_webhook_token: Option<String>,
-    pub gcloud_bin: PathBuf,
-    pub gcp_project: String,
-    pub gcp_zone: String,
-    pub gcp_instance: String,
+    /// Address the backend uses to reach the Minecraft host over SSH. Also
+    /// shown in the portal as the address players connect to.
     pub tailscale_ip: String,
     /// Remote path on mc-server-1 where daily backups are stored.
     pub mc_backup_dir: String,
@@ -115,16 +108,6 @@ impl Config {
             cloudflare_client_id: opt_env("CLOUDFLARE_CLIENT_ID"),
             cloudflare_client_secret: opt_env("CLOUDFLARE_CLIENT_SECRET"),
             cloudflare_redirect_uri: opt_env("CLOUDFLARE_REDIRECT_URI"),
-            budget_webhook_token: std::env::var("BUDGET_WEBHOOK_TOKEN")
-                .ok()
-                .filter(|s| !s.is_empty()),
-            gcloud_bin: PathBuf::from(env_or(
-                "GCLOUD_BIN",
-                &format!("{}/google-cloud-sdk/bin/gcloud", home_dir()),
-            )),
-            gcp_project: env_or("GCP_PROJECT", "example-project"),
-            gcp_zone: env_or("GCP_ZONE", "us-central1-a"),
-            gcp_instance: env_or("GCP_INSTANCE", "mc-server"),
             tailscale_ip: env_or("TAILSCALE_IP", "127.0.0.1"),
             mc_backup_dir: env_or("MC_BACKUP_DIR", "/opt/minecraft/backups/daily"),
             mc_server_dir: env_or("MC_SERVER_DIR", "/opt/minecraft/server"),
@@ -176,10 +159,6 @@ impl Config {
             format!("{}/auth/callback/cloudflare", self.site_url.trim_end_matches('/'))
         })
     }
-}
-
-fn home_dir() -> String {
-    std::env::var("HOME").unwrap_or_else(|_| "/root".to_string())
 }
 
 /// Read an optional env var, treating empty strings as unset.

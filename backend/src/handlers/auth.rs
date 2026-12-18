@@ -40,9 +40,8 @@ fn login_error(code: &str) -> Response {
 /// GET /auth/login  — redirect the browser to Google's consent screen.
 ///
 /// The PKCE verifier is embedded in the OAuth `state` parameter as a signed
-/// JWT (valid 10 min) rather than in browser cookies.  Firebase Hosting strips
-/// all Set-Cookie headers on Cloud Run rewrites except `__session`, so cookies
-/// can’t be used for the short-lived PKCE/state values.
+/// JWT (valid 10 min) rather than in browser cookies, so login still works
+/// behind a front end that drops Set-Cookie headers from proxied responses.
 pub async fn login(State(state): State<AppState>) -> impl IntoResponse {
     let pkce = generate_pkce();
 

@@ -4,9 +4,8 @@ use crate::{auth::middleware::AuthUser, minecraft::ssh, state::AppState};
 
 /// GET /api/metrics  — returns a single metrics snapshot (polled by the frontend).
 ///
-/// Previously this was an SSE stream, but SSE holds connections open which
-/// conflicts with Cloud Run's scale-to-zero and container recycling.
-/// The frontend now polls this endpoint every 15 s instead.
+/// Previously this was an SSE stream, which held a connection open for every
+/// open dashboard. The frontend now polls this endpoint every 15 s instead.
 pub async fn snapshot(State(state): State<AppState>, _: AuthUser) -> Json<serde_json::Value> {
     match ssh::fetch_metrics(&state.config).await {
         Ok(m) => Json(serde_json::to_value(&m).unwrap_or_default()),

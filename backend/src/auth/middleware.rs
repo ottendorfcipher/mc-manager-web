@@ -72,7 +72,7 @@ impl AuthUser {
     // Legacy helpers — kept for backwards compat.
     pub fn can_manage_users(&self)  -> bool { self.has("users.invite") || self.has("users.remove") }
     pub fn can_manage_admins(&self) -> bool { self.has("users.permissions.edit") }
-    pub fn can_control_server(&self)-> bool { self.has("server.vm.start") || self.has("server.service.start") }
+    pub fn can_control_server(&self)-> bool { self.has("server.service.start") }
     pub fn can_write_config(&self)  -> bool { self.has("config.write") }
     pub fn can_restore_backup(&self)-> bool { self.has("backups.restore") }
 }

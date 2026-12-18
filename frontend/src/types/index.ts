@@ -34,7 +34,7 @@ export interface MeResponse {
   display_name: string;
   avatar_url:   string | null;
   permissions:  Permissions;
-  /** Flat permission-key list (e.g. "server.vm.start", "nav.team"). */
+  /** Flat permission-key list (e.g. "server.service.start", "nav.team"). */
   permission_keys: string[];
 }
 
@@ -103,14 +103,15 @@ export interface PendingPlayer {
   status:         "pending" | "approved" | "rejected";
 }
 
-export interface VmStatus {
-  status:      string;
-  external_ip: string | null;
+export interface HostStatus {
+  /** Whether the backend could reach the Minecraft host over SSH just now. */
+  reachable:    boolean;
   tailscale_ip: string;
 }
 
 export interface ServerStatus {
-  vm:      VmStatus;
+  host:    HostStatus;
+  /** "active", "inactive", or "unknown" when the host cannot be reached. */
   service: string;
 }
 

@@ -3,10 +3,11 @@ import { api } from "@/api/client";
 import type { MetricsSnapshot } from "@/types";
 
 /** Polls GET /api/metrics every 15 s and returns the latest snapshot.
- * Returns null when the VM is offline or the response is an error payload.
+ * Returns null when the Minecraft host cannot be reached or the response is an
+ * error payload.
  *
- * Previously this used SSE, but long-lived connections conflict with Cloud Run's
- * scale-to-zero and container recycling (429 "no available instance" errors).
+ * Previously this used SSE, which held a connection open for every open
+ * dashboard. Polling keeps each request short.
  */
 export function useMetrics(): MetricsSnapshot | null {
   const { data } = useQuery<MetricsSnapshot | null>({

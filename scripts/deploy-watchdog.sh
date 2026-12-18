@@ -13,7 +13,7 @@
 #
 # Required env vars:
 #   MC_SERVER_HOST   SSH destination for mc-server-1
-#                    (e.g. root@your-mc-server or root@<gcp-external-ip>)
+#                    (e.g. root@your-mc-server or root@<server-ip>)
 #
 # Optional env vars:
 #   WATCHDOG_TOKEN   pre-set token (will be prompted for if not provided)
@@ -194,7 +194,7 @@ cat <<EOF
   Pending queue:    https://your-domain.com  → Admin → Pending Players
 
   Next steps:
-    1. Add WATCHDOG_TOKEN to the backend .env / Cloud Run secret:
+    1. Add WATCHDOG_TOKEN to the backend .env:
          WATCHDOG_TOKEN=<the token you just set>
        Then redeploy the backend so it accepts watchdog requests.
 

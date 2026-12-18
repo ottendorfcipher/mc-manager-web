@@ -8,12 +8,12 @@
 #   - API authentication gates (all endpoints return 401 unauthenticated)
 #   - HSTS + TLS
 #
-# Usage: bash scripts/test-live-endpoints.sh [FIREBASE_URL]
+# Usage: bash scripts/test-live-endpoints.sh [SITE_URL]
 # Defaults to the production URL.
 
 set -uo pipefail
 
-FIREBASE="${1:-https://your-domain.com}"
+SITE="${1:-https://your-domain.com}"
 
 PASS=0
 FAIL=0
@@ -88,15 +88,14 @@ assert_redirect() {
 
 echo ""
 echo "redstoneCipher Live Endpoint Test Suite"
-echo "Firebase: $FIREBASE"
+echo "Site: $SITE"
 
 # ═══════════════════════════════════════════════════════════════════════════════
 section "1. TLS / HSTS"
-assert_header "HSTS on root" "$FIREBASE" "strict-transport-security" "max-age"
-# Firebase CDN adds HSTS only to static (CDN-served) responses, not to dynamic
-# Cloud Run rewrite responses.  Browsers cache HSTS from the root / request.
-# We verify the API endpoint is HTTPS-only by confirming it's reachable.
-got_scheme=$(curl -sI "$FIREBASE/api/me" | head -1 | awk '{print $1}')
+assert_header "HSTS on root" "$SITE" "strict-transport-security" "max-age"
+# HSTS is checked on the root page; browsers cache it from there. For the API
+# we confirm the endpoint is served over TLS.
+got_scheme=$(curl -sI "$SITE/api/me" | head -1 | awk '{print $1}')
 if echo "$got_scheme" | grep -q "HTTP/2"; then
   ok "HSTS on /api/me  served over TLS/HTTP2 ($got_scheme) ✓"
 else
@@ -104,24 +103,24 @@ else
 fi
 
 # ═══════════════════════════════════════════════════════════════════════════════
-section "2. Security headers (Firebase)"
-assert_header "X-Frame-Options"        "$FIREBASE" "x-frame-options" "DENY"
-assert_header "X-Content-Type-Options" "$FIREBASE" "x-content-type-options" "nosniff"
-assert_header "X-Robots-Tag"           "$FIREBASE" "x-robots-tag" "noindex"
-assert_header "Cache-Control"          "$FIREBASE" "cache-control" "no-store"
+section "2. Security headers"
+assert_header "X-Frame-Options"        "$SITE" "x-frame-options" "DENY"
+assert_header "X-Content-Type-Options" "$SITE" "x-content-type-options" "nosniff"
+assert_header "X-Robots-Tag"           "$SITE" "x-robots-tag" "noindex"
+assert_header "Cache-Control"          "$SITE" "cache-control" "no-store"
 
 # ═══════════════════════════════════════════════════════════════════════════════
-section "3. Firebase static hosting"
-assert_status "GET /           → 200 (SPA root)"  "$FIREBASE/"          GET 200
-assert_status "GET /login      → 200 (SPA route)" "$FIREBASE/login"     GET 200
-assert_status "GET /dashboard  → 200 (SPA route)" "$FIREBASE/dashboard" GET 200
-assert_status "GET /favicon.svg → 200"             "$FIREBASE/favicon.svg" GET 200
+section "3. Static site"
+assert_status "GET /           → 200 (SPA root)"  "$SITE/"          GET 200
+assert_status "GET /login      → 200 (SPA route)" "$SITE/login"     GET 200
+assert_status "GET /dashboard  → 200 (SPA route)" "$SITE/dashboard" GET 200
+assert_status "GET /favicon.svg → 200"             "$SITE/favicon.svg" GET 200
 
 # ═══════════════════════════════════════════════════════════════════════════════
 section "4. Auth flow"
-# /auth/login proxies through Firebase to the backend and redirects to Google OAuth
-GOOGLE_LOC=$(curl -sI "$FIREBASE/auth/login" | grep -i "^location:" | head -1 | sed 's/^[Ll]ocation: //' | tr -d '\r')
-STATUS_LOGIN=$(curl -sI "$FIREBASE/auth/login" | head -1 | awk '{print $2}')
+# /auth/login is proxied to the backend and redirects to Google OAuth
+GOOGLE_LOC=$(curl -sI "$SITE/auth/login" | grep -i "^location:" | head -1 | sed 's/^[Ll]ocation: //' | tr -d '\r')
+STATUS_LOGIN=$(curl -sI "$SITE/auth/login" | head -1 | awk '{print $2}')
 if [[ "$STATUS_LOGIN" == "303" ]] && echo "$GOOGLE_LOC" | grep -q "accounts.google.com"; then
   ok "GET /auth/login → 303 → accounts.google.com ✓"
 else
@@ -148,21 +147,21 @@ fi
 
 # /auth/callback error flows
 assert_redirect "GET /auth/callback (no params) → state_mismatch" \
-  "$FIREBASE/auth/callback" "state_mismatch"
+  "$SITE/auth/callback" "state_mismatch"
 assert_redirect "GET /auth/callback?error=access_denied → oauth_denied" \
-  "$FIREBASE/auth/callback?error=access_denied" "oauth_denied"
+  "$SITE/auth/callback?error=access_denied" "oauth_denied"
 assert_redirect "GET /auth/callback?state=garbage_not_jwt → state_mismatch" \
-  "$FIREBASE/auth/callback?code=anything&state=garbage_not_a_jwt" "state_mismatch"
+  "$SITE/auth/callback?code=anything&state=garbage_not_a_jwt" "state_mismatch"
 
 # Logout: GET /auth/logout → 303 redirect to /login
-assert_status "GET /auth/logout → 303" "$FIREBASE/auth/logout" GET 303
+assert_status "GET /auth/logout → 303" "$SITE/auth/logout" GET 303
 
 # ═══════════════════════════════════════════════════════════════════════════════
 section "5. API authentication gates (all must return 401 unauthenticated)"
 API_ENDPOINTS=(
   "GET /api/me"
   "GET /api/users"
-  "GET /api/server/status"  # Note: this will 401 before touching gcloud
+  "GET /api/server/status"
   "GET /api/backups"
   "GET /api/kill-switch"
   "GET /api/permissions"
@@ -175,7 +174,7 @@ API_ENDPOINTS=(
 for entry in "${API_ENDPOINTS[@]}"; do
   EP_METHOD=$(echo "$entry" | awk '{print $1}')
   EP_PATH=$(echo "$entry" | awk '{print $2}')
-  got=$(curl -sI -X "$EP_METHOD" "$FIREBASE$EP_PATH" | head -1 | awk '{print $2}')
+  got=$(curl -sI -X "$EP_METHOD" "$SITE$EP_PATH" | head -1 | awk '{print $2}')
   if [[ "$got" == "401" ]]; then
     ok "$entry → 401 ✓"
   else
@@ -186,22 +185,22 @@ done
 # POST endpoints that should 401 (use assert_status_with_body to avoid curl -I + body conflict)
 POST_ENDPOINTS=(
   "/api/backups"
-  "/api/server/vm/start"
-  "/api/server/vm/stop"
+  "/api/server/service/start"
+  "/api/server/service/stop"
   "/api/server/service/restart"
   "/api/kill-switch"
   "/api/console"
   "/api/chat/send"
 )
 for EP_PATH in "${POST_ENDPOINTS[@]}"; do
-  assert_status_with_body "POST $EP_PATH" "$FIREBASE$EP_PATH" POST 401 '{}'
+  assert_status_with_body "POST $EP_PATH" "$SITE$EP_PATH" POST 401 '{}'
 done
 
 # ═══════════════════════════════════════════════════════════════════════════════
 section "6. SPA routing (all unknown paths → 200 index.html)"
 for path in /nonexistent /admin /settings/deep/path; do
-  got=$(curl -sI "$FIREBASE$path" | head -1 | awk '{print $2}')
-  ctype=$(curl -sI "$FIREBASE$path" | grep -i "^content-type:" | head -1 | sed 's/^[^:]*: //' | tr -d '\r')
+  got=$(curl -sI "$SITE$path" | head -1 | awk '{print $2}')
+  ctype=$(curl -sI "$SITE$path" | grep -i "^content-type:" | head -1 | sed 's/^[^:]*: //' | tr -d '\r')
   if [[ "$got" == "200" ]] && echo "$ctype" | grep -q "text/html"; then
     ok "GET $path → 200 text/html (SPA) ✓"
   else

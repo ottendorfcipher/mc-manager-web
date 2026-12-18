@@ -9,7 +9,6 @@ pub mod config;
 pub mod db;
 pub mod discord;
 pub mod error;
-pub mod gcloud;
 pub mod heartbeat;
 pub mod handlers;
 pub mod middleware;
@@ -152,7 +151,6 @@ pub fn build_router(state: AppState) -> Router {
         )
         // Server
         .route("/server/status", get(handlers::server::status))
-        .route("/server/vm/:action", post(handlers::server::vm_action))
         .route(
             "/server/service/:action",
             post(handlers::server::service_action),
@@ -487,7 +485,6 @@ pub fn build_router(state: AppState) -> Router {
         .route("/auth/providers", get(handlers::auth::providers))
         .route("/auth/setup/status", get(handlers::setup::status))
         .route("/auth/setup", post(handlers::setup::save))
-        .route("/internal/budget-alert", post(handlers::budget::webhook))
         .route(
             "/internal/player-joined",
             post(handlers::pending_players::player_joined),
