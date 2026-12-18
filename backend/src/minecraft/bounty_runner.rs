@@ -15,6 +15,7 @@ use crate::{
     config::Config,
     db::bounty_boards::{self, ActiveBountyBoardPayload, BountyBoardStatePayload},
     minecraft::{console, mc_stats},
+    validation::validate_reward_item,
 };
 
 // ── In-memory active state ──────────────────────────────────────────────────
@@ -290,13 +291,14 @@ async fn deliver_reward(cfg: &Config, ign: &str, reward_items_json: &str) {
         r#"tellraw @a [{{"text":"[Bounty] ","color":"gold","bold":true}},{{"text":"{ign} has earned a bounty reward!","color":"green"}}]"#,
     ));
 
-    // Give each item
+    // Give each item. Entries were validated when the board was created; they
+    // are checked again here so a stored row can never put an unchecked token
+    // into the console command.
     for item_str in &items {
-        // Format: "minecraft:diamond 3" or just "minecraft:diamond"
-        let parts: Vec<&str> = item_str.split_whitespace().collect();
-        let item_id = parts.first().copied().unwrap_or("minecraft:diamond");
-        let count = parts.get(1).and_then(|s| s.parse::<u32>().ok()).unwrap_or(1);
-        commands.push(format!("give {ign} {item_id} {count}"));
+        match validate_reward_item(item_str) {
+            Ok((item_id, count)) => commands.push(format!("give {ign} {item_id} {count}")),
+            Err(_) => warn!(entry = %item_str, "bounty_board: skipped an invalid reward entry"),
+        }
     }
 
     let cmd_refs: Vec<&str> = commands.iter().map(|s| s.as_str()).collect();

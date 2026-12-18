@@ -753,7 +753,7 @@ function fmtDuration(secs: number): string {
 
 function soundIdToItemId(soundId: string): string | null {
   if (!soundId.startsWith("minecraft:music_disc.")) return null;
-  return soundId.replace(":", ":").replace("music_disc.", "music_disc_");
+  return soundId.replace("music_disc.", "music_disc_");
 }
 
 // ── TrackImageUploader ────────────────────────────────────────────────────────

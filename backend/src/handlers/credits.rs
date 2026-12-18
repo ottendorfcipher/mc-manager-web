@@ -39,6 +39,12 @@ pub struct CreditsBody {
 
 fn default_freeze() -> bool { true }
 
+/// Most lines one credits sequence may hold. Every line adds a frame to the
+/// roll, so this also bounds how long one playback can run.
+const MAX_CREDIT_LINES: usize = 200;
+/// Longest text of a single credit line, in characters.
+const MAX_CREDIT_TEXT_CHARS: usize = 120;
+
 fn validate_body(body: &CreditsBody) -> Result<()> {
     let name = body.name.trim();
     if name.is_empty() || name.len() > 60 {
@@ -53,7 +59,18 @@ fn validate_body(body: &CreditsBody) -> Result<()> {
     if lines.is_empty() {
         return Err(AppError::BadRequest("At least one credit line is required".into()));
     }
+    if lines.len() > MAX_CREDIT_LINES {
+        return Err(AppError::BadRequest(
+            format!("A credits sequence can hold at most {MAX_CREDIT_LINES} lines"),
+        ));
+    }
     for (i, line) in lines.iter().enumerate() {
+        let text_chars = line.text.as_deref().map_or(0, |t| t.chars().count());
+        if text_chars > MAX_CREDIT_TEXT_CHARS {
+            return Err(AppError::BadRequest(
+                format!("Line {}: text must be {MAX_CREDIT_TEXT_CHARS} characters or fewer", i + 1),
+            ));
+        }
         match line.line_type.as_str() {
             "heading" | "line" => {
                 if line.text.as_deref().unwrap_or("").is_empty() {
@@ -178,4 +195,52 @@ pub async fn preview(
     );
 
     Ok(Json(serde_json::json!({ "status": "playing", "player": ign })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body(lines_json: &str) -> CreditsBody {
+        CreditsBody {
+            name: "Finale".into(),
+            lines_json: lines_json.into(),
+            scroll_speed_ms: 1000,
+            freeze_player: true,
+        }
+    }
+
+    fn lines_json(count: usize, text: &str) -> String {
+        let line = serde_json::json!({ "type": "line", "text": text });
+        serde_json::Value::Array(vec![line; count]).to_string()
+    }
+
+    #[test]
+    fn accepts_an_ordinary_sequence() {
+        assert!(validate_body(&body(&lines_json(3, "Thanks for playing"))).is_ok());
+    }
+
+    #[test]
+    fn rejects_an_empty_sequence() {
+        assert!(validate_body(&body("[]")).is_err());
+    }
+
+    #[test]
+    fn rejects_an_unknown_line_type() {
+        assert!(validate_body(&body(r#"[{"type":"video","text":"x"}]"#)).is_err());
+    }
+
+    #[test]
+    fn line_count_is_capped() {
+        assert!(validate_body(&body(&lines_json(MAX_CREDIT_LINES, "x"))).is_ok());
+        assert!(validate_body(&body(&lines_json(MAX_CREDIT_LINES + 1, "x"))).is_err());
+    }
+
+    #[test]
+    fn line_text_is_capped() {
+        let at_limit = "x".repeat(MAX_CREDIT_TEXT_CHARS);
+        assert!(validate_body(&body(&lines_json(1, &at_limit))).is_ok());
+        let over_limit = "x".repeat(MAX_CREDIT_TEXT_CHARS + 1);
+        assert!(validate_body(&body(&lines_json(1, &over_limit))).is_err());
+    }
 }
