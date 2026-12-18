@@ -1,0 +1,109 @@
+name: Bundled server
+
+# Builds the bundled Minecraft image and checks that the backend can control
+# the server in it: start, stop, restart, status and the console pipe, with a
+# real PaperMC. The backend sends these commands over SSH, so the last checks
+# go over SSH as well.
+#
+# It downloads PaperMC and boots it several times, so it only runs when the
+# image, the host scripts or this file change, or when started by hand.
+
+on:
+  pull_request:
+    paths:
+      - 'docker/mc/**'
+      - 'scripts/**'
+      - 'docker-compose*.yml'
+      - '.github/workflows/bundled-server.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bundled-server-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Service control smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+
+      - name: Lint the shell scripts
+        run: |
+          shellcheck -x docker/mc/entrypoint.sh docker/mc/mc-supervisor \
+            docker/mc/mcctl docker/mc/systemctl docker/mc/sudo docker/mc/common.sh \
+            docker/mc/test/smoke.sh docker/mc/test/run-local.sh docker/mc/test/fake-java
+
+      - name: Control logic against a stand-in server
+        run: docker/mc/test/run-local.sh
+
+      - name: Build the image
+        run: docker build -f docker/mc/Dockerfile -t redstonecipher-mc:test .
+
+      - name: Start the container
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/keys/mc_ssh_key"
+          cp "$RUNNER_TEMP/keys/mc_ssh_key.pub" "$RUNNER_TEMP/keys/backend.pub"
+          docker run -d --name mc \
+            -p 127.0.0.1:2222:22 \
+            -v "$RUNNER_TEMP/keys:/keys" \
+            redstonecipher-mc:test
+
+      - name: Smoke test with real PaperMC
+        run: docker exec -i mc bash -s < docker/mc/test/smoke.sh
+
+      - name: The same commands over SSH, as the backend sends them
+        run: |
+          ssh_mc() {
+            ssh -i "$RUNNER_TEMP/keys/mc_ssh_key" -p 2222 \
+              -o StrictHostKeyChecking=accept-new \
+              -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+              -o BatchMode=yes -o ConnectTimeout=10 \
+              root@127.0.0.1 "$@"
+          }
+
+          test "$(ssh_mc 'systemctl is-active minecraft')" = active
+          echo "ok   - status over SSH"
+
+          # The console command the backend's fifo_command runs. It is quoted
+          # so that it expands on the Minecraft host, not here.
+          # shellcheck disable=SC2016
+          applied="$(ssh_mc 'FIFO=/opt/minecraft/console.fifo; if [ -p "$FIFO" ]; then if printf "%s\n" "say over-ssh" | timeout 5 tee -a "$FIFO" > /dev/null; then echo APPLIED; else echo NOFIFO; fi; elif systemctl is-active minecraft > /dev/null 2>&1; then echo NOFIFO; else echo OFFLINE; fi')"
+          test "$applied" = APPLIED
+          echo "ok   - console command over SSH"
+
+          # A restart that does not wait must let the SSH session close at once.
+          started=$SECONDS
+          ssh_mc 'sudo systemctl restart --no-block minecraft'
+          elapsed=$(( SECONDS - started ))
+          test "$elapsed" -le 5
+          echo "ok   - restart --no-block returned over SSH in ${elapsed}s"
+
+          # It goes down, then comes back.
+          for _ in $(seq 1 60); do
+            ssh_mc 'systemctl is-active --quiet minecraft' || break
+            sleep 1
+          done
+          for _ in $(seq 1 120); do
+            ssh_mc 'systemctl is-active --quiet minecraft' && break
+            sleep 1
+          done
+          test "$(ssh_mc 'systemctl is-active minecraft')" = active
+          echo "ok   - server is back after the restart"
+
+      - name: The container stops cleanly
+        run: |
+          docker stop --time 90 mc
+          test "$(docker inspect -f '{{.State.ExitCode}}' mc)" = 0
+          docker logs mc 2>&1 | grep -F '[mc] server down'
+
+      - name: Container log
+        if: always()
+        run: docker logs mc 2>&1 | tail -n 300

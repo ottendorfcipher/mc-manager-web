@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Test stand-in for the JVM running PaperMC.
+#
+# It behaves the way the supervisor and the smoke test need a server to behave:
+# it writes a "Done" line to logs/latest.log once it is "up", logs every console
+# line it reads from stdin, exits 0 on "stop", and exits on SIGTERM. The
+# arguments java would get are ignored.
+set -uo pipefail
+
+mkdir -p logs
+: > logs/latest.log
+
+log() {
+  echo "[00:00:00 INFO]: $*" | tee -a logs/latest.log
+}
+
+trap 'log "Stopping server (signal)"; exit 143' TERM
+
+sleep "${FAKE_BOOT_SECS:-1}"
+log 'Done (1.000s)! For help, type "help"'
+
+while IFS= read -r line; do
+  case "$line" in
+    stop)
+      log "Stopping the server"
+      exit 0
+      ;;
+    *)
+      log "console: $line"
+      ;;
+  esac
+done

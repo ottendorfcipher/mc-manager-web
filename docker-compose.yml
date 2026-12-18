@@ -28,6 +28,8 @@ services:
     volumes:
       - mcdata:/opt/minecraft
       - keys:/keys
+    # Time for the server to save the worlds when the container is stopped.
+    stop_grace_period: 1m
     restart: unless-stopped
 
   backend:

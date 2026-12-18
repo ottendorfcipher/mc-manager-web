@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Stand-in for systemctl inside the bundled Minecraft container.
+#
+# The backend and the scripts it runs on the Minecraft host control the server
+# with `systemctl <verb> minecraft`, which is right for a systemd host. This
+# container has no systemd, so this file answers the same commands by handing
+# them to mcctl. It knows one unit, "minecraft", and only the verbs and options
+# the backend and scripts use. Anything else fails loudly.
+set -euo pipefail
+
+readonly UNIT=minecraft
+
+fail() {
+  echo "systemctl (bundled stand-in): $*" >&2
+  exit 64
+}
+
+no_block=0
+quiet=0
+property=""
+verb=""
+unit=""
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --no-block) no_block=1 ;;
+    -q|--quiet) quiet=1 ;;
+    --property=*) property="${1#--property=}" ;;
+    -p|--property)
+      shift
+      property="${1:-}"
+      ;;
+    --no-pager) ;;
+    -*) fail "unsupported option '$1'" ;;
+    *)
+      if [ -z "$verb" ]; then
+        verb="$1"
+      elif [ -z "$unit" ]; then
+        unit="${1%.service}"
+      else
+        fail "only one unit at a time is supported"
+      fi
+      ;;
+  esac
+  shift
+done
+
+[ -n "$verb" ] || fail "no command given"
+[ -n "$unit" ] || fail "no unit given"
+
+if [ "$unit" != "$UNIT" ]; then
+  if [ "$verb" = is-active ]; then
+    [ "$quiet" -eq 1 ] || echo inactive
+    exit 3
+  fi
+  echo "Unit $unit.service not found." >&2
+  exit 5
+fi
+
+# Print the time the server started the way systemd prints
+# ActiveEnterTimestamp, or nothing when it is not running.
+active_enter_timestamp() {
+  local started
+  started="$(mcctl started-at 2>/dev/null)" || return 0
+  date -u -d "@$started" '+%a %Y-%m-%d %H:%M:%S UTC'
+}
+
+case "$verb" in
+  start|stop)
+    exec mcctl "$verb"
+    ;;
+  restart)
+    if [ "$no_block" -eq 1 ]; then
+      exec mcctl restart --no-block
+    fi
+    exec mcctl restart
+    ;;
+  is-active)
+    if [ "$quiet" -eq 1 ]; then
+      exec mcctl is-active >/dev/null
+    fi
+    exec mcctl is-active
+    ;;
+  show)
+    case "$property" in
+      ActiveEnterTimestamp) echo "ActiveEnterTimestamp=$(active_enter_timestamp)" ;;
+      "") fail "show is only supported with --property" ;;
+      *) echo "$property=" ;;
+    esac
+    ;;
+  *)
+    fail "unsupported command '$verb'"
+    ;;
+esac

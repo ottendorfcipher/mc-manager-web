@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Supervisor for the bundled PaperMC server.
+#
+# The backend manages Minecraft the way an admin on a systemd host would: it
+# starts, stops and restarts a "minecraft" service. A container has no systemd,
+# so this loop is that service. It keeps the server running, restarts it after
+# a crash, and leaves it down after a clean stop: the same policy as
+# infra/minecraft.service (Restart=on-failure).
+#
+# mcctl is the other half. It records the wanted state ("up" or "down") and
+# this loop acts on it. The systemctl stand-in beside it maps the commands the
+# backend already sends onto mcctl, so the backend needs no special case for
+# the container.
+set -uo pipefail
+
+# shellcheck source=docker/mc/common.sh
+. "${MC_LIB_DIR:-/usr/local/lib/minecraft}/common.sh"
+
+readonly RESTART_DELAY_SECS="${MC_RESTART_DELAY_SECS:-10}"
+readonly POLL_SECS=1
+
+log() { echo "[mc] $*"; }
+
+# Sleep in a way a trapped signal can cut short.
+nap() {
+  sleep "$1" &
+  wait "$!" 2>/dev/null || true
+}
+
+server_pid=""
+stopping=0
+trap 'stopping=1' TERM INT
+
+start_server() {
+  if [ ! -p "$MC_FIFO" ]; then
+    rm -f "$MC_FIFO"
+    mkfifo "$MC_FIFO"
+  fi
+  # The console pipe is the server's stdin, opened read-write so it never
+  # reaches end of file. The server is the only process holding it open, so
+  # while the server is down a write to the pipe blocks. That is how the
+  # backend tells "not applied" from "applied".
+  (
+    cd "$MC_SERVER_DIR" || exit 1
+    export HOME="$MC_HOME"
+    exec setpriv --reuid "$MC_USER" --regid "$MC_USER" --init-groups \
+      java -Xms"${MC_MIN_MEMORY:-1G}" -Xmx"${MC_MAX_MEMORY:-2G}" \
+        -jar server.jar --nogui <>"$MC_FIFO"
+  ) &
+  server_pid=$!
+  echo "$server_pid" > "$MC_PID_FILE"
+  date +%s > "$MC_STARTED_FILE"
+  log "server started (pid $server_pid)"
+}
+
+mkdir -p "$MC_STATE_DIR"
+rm -f "$MC_PID_FILE" "$MC_STARTED_FILE"
+mc_set_desired up
+
+# The request that was in force when the server last stopped itself. While it
+# is still the latest request, nobody has asked for a start, so stay down.
+held_request=""
+
+while [ "$stopping" -eq 0 ]; do
+  request="$(mc_request)"
+  if [ "${request%% *}" != up ] || [ "$request" = "$held_request" ]; then
+    nap "$POLL_SECS"
+    continue
+  fi
+
+  start_server
+  status=0
+  # `wait` returns early, with a status above 128, when a trapped signal
+  # arrives. Only trust the status once the server is really gone.
+  while :; do
+    wait "$server_pid" 2>/dev/null
+    status=$?
+    mc_server_pid >/dev/null || break
+    [ "$stopping" -eq 1 ] && break
+  done
+  [ "$stopping" -eq 1 ] && break
+  rm -f "$MC_PID_FILE" "$MC_STARTED_FILE"
+
+  if [ "$(mc_request)" != "$request" ]; then
+    # A new request arrived while the server ran: mcctl stopped it, or is
+    # restarting it. The next pass of the loop does what that request says.
+    log "server stopped"
+  elif [ "$status" -eq 0 ]; then
+    # A clean exit with nobody asking through mcctl means someone typed
+    # "stop" in the console. Stay down until asked to start again.
+    held_request="$request"
+    log "server stopped from its own console; staying down until started"
+  else
+    log "server exited with status $status; restarting in ${RESTART_DELAY_SECS}s"
+    nap "$RESTART_DELAY_SECS"
+  fi
+done
+
+# The container is stopping. SIGTERM runs the JVM's shutdown hooks: Paper saves
+# the worlds and exits. Docker ends the wait if it outlasts the grace period.
+log "container stopping; shutting the server down"
+mc_set_desired down
+if pid="$(mc_server_pid)"; then
+  kill -TERM "$pid" 2>/dev/null || true
+  while mc_server_pid >/dev/null; do
+    wait "$server_pid" 2>/dev/null || true
+  done
+fi
+rm -f "$MC_PID_FILE" "$MC_STARTED_FILE"
+log "server down"
+exit 0
