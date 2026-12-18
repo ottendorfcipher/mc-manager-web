@@ -14,7 +14,7 @@
 
 use std::time::Duration;
 
-use crate::{config::Config, error::{AppError, Result}, gcloud::ssh, minecraft::console};
+use crate::{config::Config, error::{AppError, Result}, minecraft::ssh, minecraft::console};
 
 /// The Minecraft namespace for our custom dimensions.
 pub const NAMESPACE: &str = "redstonecipher";

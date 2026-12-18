@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { WifiOff, ChevronDown, ChevronUp } from "lucide-react";
 import { api } from "@/api/client";
 
-// Mirror of backend::gcloud::tailscale::TsDevice.  Kept inline here
+// Mirror of backend::tailscale::TsDevice.  Kept inline here
 // instead of in types/ — the wire shape is small and only one feature
 // consumes it.
 interface TsDevice {

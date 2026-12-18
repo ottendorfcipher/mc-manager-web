@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{config::Config, error::Result, gcloud::ssh};
+use crate::{config::Config, error::Result, minecraft::ssh};
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]

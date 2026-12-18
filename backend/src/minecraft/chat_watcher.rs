@@ -18,7 +18,7 @@ use crate::config::Config;
 use crate::db::{chat::{self, ChatMessage}, players};
 use crate::minecraft::{aliases, console};
 
-/// SSH key and known-hosts paths (match the values in gcloud/ssh.rs).
+/// SSH key and known-hosts paths (match the values in minecraft/ssh.rs).
 const MC_SSH_KEY:        &str = "/opt/redstonecipher/mc_ssh_key";
 const MC_KNOWN_HOSTS:    &str = "/opt/redstonecipher/mc_known_hosts";
 
@@ -233,7 +233,7 @@ async fn process_line(
                             "color": "green"
                         });
                         let cmd = format!("tellraw {ign2} {msg}");
-                        let _ = crate::gcloud::ssh::fifo_command(&cfg2, &cmd).await;
+                        let _ = crate::minecraft::ssh::fifo_command(&cfg2, &cmd).await;
                     }
                     Err(e) => warn!("chat_watcher: alias clear for {ign2} failed: {e}"),
                 }
@@ -243,7 +243,7 @@ async fn process_line(
                     "color": "red"
                 });
                 let cmd = format!("tellraw {ign2} {msg}");
-                let _ = crate::gcloud::ssh::fifo_command(&cfg2, &cmd).await;
+                let _ = crate::minecraft::ssh::fifo_command(&cfg2, &cmd).await;
             } else {
                 match aliases::set_alias(&pool2, &cfg2, &ign2, &arg2).await {
                     Ok(_) => {
@@ -253,7 +253,7 @@ async fn process_line(
                             "color": "green"
                         });
                         let cmd = format!("tellraw {ign2} {msg}");
-                        let _ = crate::gcloud::ssh::fifo_command(&cfg2, &cmd).await;
+                        let _ = crate::minecraft::ssh::fifo_command(&cfg2, &cmd).await;
                     }
                     Err(e) => warn!("chat_watcher: alias set for {ign2} failed: {e}"),
                 }

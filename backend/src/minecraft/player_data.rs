@@ -5,7 +5,7 @@ use crate::{
     config::Config,
     db::player_snapshots,
     error::{AppError, Result},
-    gcloud::ssh,
+    minecraft::ssh,
 };
 
 // ── Raw JSON shape emitted by get-player-data.py ─────────────────────────────

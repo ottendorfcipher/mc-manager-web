@@ -21,7 +21,7 @@
 //! Removing an alias tears down the team entirely:
 //!   /team remove rc_{ign}
 
-use crate::{config::Config, db::prefs, gcloud::ssh};
+use crate::{config::Config, db::prefs, minecraft::ssh};
 
 const ALIAS_PREFIX: &str = "alias:";
 

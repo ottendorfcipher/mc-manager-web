@@ -497,7 +497,7 @@ async fn remove_file(
     let remote_path = format!("{PLUGINS_DIR}/{safe}");
     let cmd = format!("rm -f '{}'", remote_path.replace('\'', "'\\''"));
 
-    if let Err(e) = crate::gcloud::ssh::run(cfg, &cmd).await {
+    if let Err(e) = crate::minecraft::ssh::run(cfg, &cmd).await {
         let msg = format!("Could not remove {filename}: {e}");
         plugin_jobs::finish(pool, job.id, "failed", Some(&msg)).await?;
         return Ok(());
@@ -525,7 +525,7 @@ pub async fn trigger_restart_and_verify(
     }
 
     // Restart MC.
-    let _ = crate::gcloud::ssh::run(cfg, "sudo systemctl restart --no-block minecraft").await;
+    let _ = crate::minecraft::ssh::run(cfg, "sudo systemctl restart --no-block minecraft").await;
 
     // Spawn background verification.
     let pool2 = pool.clone();
@@ -563,7 +563,7 @@ async fn verify_loaded(
     let log_path = format!("{}/logs/latest.log", cfg.mc_server_dir);
     let cmd = format!("tail -n 200 '{log_path}'");
 
-    let (log_tail, _) = crate::gcloud::ssh::run_with_timeout(
+    let (log_tail, _) = crate::minecraft::ssh::run_with_timeout(
         cfg, &cmd, Duration::from_secs(15),
     ).await.unwrap_or_default();
 

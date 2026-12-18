@@ -1,6 +1,6 @@
 /// All Minecraft console commands go through this module.
 /// This keeps the FIFO protocol in one place (Single Responsibility).
-use crate::{config::Config, error::Result, gcloud::ssh};
+use crate::{config::Config, error::Result, minecraft::ssh};
 
 pub async fn send(cfg: &Config, command: &str) -> Result<bool> {
     ssh::fifo_command(cfg, command).await

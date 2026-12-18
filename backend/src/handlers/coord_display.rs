@@ -9,7 +9,7 @@ use crate::{
     auth::middleware::AuthUser,
     db::{player_snapshots, prefs},
     error::{AppError, Result},
-    gcloud::ssh,
+    minecraft::ssh,
     state::AppState,
 };
 

@@ -1,4 +1,4 @@
-use crate::{config::Config, error::Result, gcloud::ssh};
+use crate::{config::Config, error::Result, minecraft::ssh};
 use std::collections::HashMap;
 
 const REMOTE_TMP: &str = "/tmp/server_props_update.properties";

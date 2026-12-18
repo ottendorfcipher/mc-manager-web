@@ -31,7 +31,7 @@ use tracing::{info, warn};
 
 use crate::config::Config;
 use crate::db::chat::{self, ChatMessage};
-use crate::gcloud::ssh;
+use crate::minecraft::ssh;
 
 // ── Runtime configuration (shared between relay + gateway) ────────────────────
 
@@ -236,7 +236,7 @@ pub fn spawn_manager(
 /// A newline in a Discord message would be JSON-encoded into the tellraw payload
 /// and, on a POSIX `echo`, could inject a second console command; it also has no
 /// meaning in the single-line in-game chat display. Belt-and-braces with the
-/// `printf`-based FIFO writer in `gcloud::ssh`.
+/// `printf`-based FIFO writer in `minecraft::ssh`.
 fn sanitize_relay_text(s: &str) -> String {
     s.chars()
         .map(|c| if c == '\n' || c == '\r' || c == '\t' { ' ' } else { c })

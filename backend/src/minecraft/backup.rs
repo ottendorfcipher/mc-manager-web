@@ -6,7 +6,7 @@ use crate::{
     config::Config,
     db::backups,
     error::{AppError, Result},
-    gcloud::ssh,
+    minecraft::ssh,
     minecraft::world_switch,
 };
 
@@ -25,7 +25,7 @@ const AUTO_BACKUP_KEEP_PER_SCOPE: i64 = 5;
 /// `tar -xf` autodetects xz on restore so nothing else has to change.
 const BACKUP_ARCHIVE_AFTER_DAYS: i64 = 7;
 
-/// SSH constants (mirrors gcloud/ssh.rs so we can spawn raw processes for streaming)
+/// SSH constants (mirrors minecraft/ssh.rs so we can spawn raw processes for streaming)
 const MC_SSH_KEY: &str = "/opt/redstonecipher/mc_ssh_key";
 const MC_KNOWN_HOSTS: &str = "/opt/redstonecipher/mc_known_hosts";
 

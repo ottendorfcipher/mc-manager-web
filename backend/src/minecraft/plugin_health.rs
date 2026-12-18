@@ -24,7 +24,7 @@ pub async fn reconcile_installed(pool: &SqlitePool, cfg: &Config) -> anyhow::Res
          \"$1\" 2>/dev/null; echo \"---END---\"' _ {{}} \\;"
     );
 
-    let (stdout, _) = crate::gcloud::ssh::run_with_timeout(
+    let (stdout, _) = crate::minecraft::ssh::run_with_timeout(
         cfg,
         &list_cmd,
         std::time::Duration::from_secs(60),
